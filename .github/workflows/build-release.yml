@@ -1,0 +1,61 @@
+name: Build Release
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Grant execute permission
+        run: chmod +x gradlew
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Release APK
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Generate build info
+        run: |
+          mkdir -p build-output
+          cp app/build/outputs/apk/release/app-release-unsigned.apk build-output/ 2>/dev/null || true
+          cp app/build/outputs/apk/debug/app-debug.apk build-output/ 2>/dev/null || true
+
+          echo "## 构建信息 / Build Info" > build-output/build-info.txt
+          echo "" >> build-output/build-info.txt
+          echo "版本 / Version: 1.0.0" >> build-output/build-info.txt
+          echo "版本号 / VersionCode: 1" >> build-output/build-info.txt
+          echo "包名 / Package: com.zhiwei.launcher" >> build-output/build-info.txt
+          echo "" >> build-output/build-info.txt
+          echo "### SHA-256" >> build-output/build-info.txt
+          for f in build-output/*.apk; do
+            [ -f "$f" ] || continue
+            echo "$(basename "$f"): $(sha256sum "$f" | cut -d' ' -f1)" >> build-output/build-info.txt
+          done
+          cat build-output/build-info.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhiwei-launcher
+          path: build-output/
+          retention-days: 30

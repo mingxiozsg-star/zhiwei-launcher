@@ -1,0 +1,41 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# build 产物
+build/
+app/build/
+build-output/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# 签名与密钥
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# 日志与临时文件
+*.log
+*.hprof
+*.swp
+*~
+.DS_Store
+
+# Operit 工作区备份（非项目文件）
+.backup/
+.operit/
