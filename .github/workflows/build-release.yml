@@ -1,9 +1,17 @@
-name: Build Release
+name: Build & Release
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: '发布 Release / Publish release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -19,12 +27,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # ubuntu-latest runner 已预装 Android SDK（ANDROID_HOME 已就绪）
-      # 无需 android-actions/setup-android，避免 sdkmanager 拉取 tools 包失败
+      # ubuntu-latest runner 已预装 Android SDK（ANDROID_HOME 就绪）
+      # 不使用 android-actions/setup-android，避免 sdkmanager 拉取 tools 包失败
       - name: Verify Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           ls "$ANDROID_HOME/platforms" || true
           ls "$ANDROID_HOME/build-tools" || true
 
@@ -35,24 +42,47 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Release APK
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace --no-daemon
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace --no-daemon
 
-      - name: Generate build info
+      - name: Collect outputs & generate build info
         run: |
+          set -u
           mkdir -p build-output
-          find app/build/outputs/apk -name "*.apk" -exec cp {} build-output/ \; 2>/dev/null || true
-          ls -la build-output/
+          VER=$(awk -F'"' '/versionName/ {print $2; exit}' app/build.gradle.kts)
+          VCODE=$(awk -F'=' '/versionCode/ {gsub(/[^0-9]/,"",$2); print $2; exit}' app/build.gradle.kts)
+
+          # Release：签名版优先，否则回退 unsigned
+          REL_SIGNED=$(find app/build/outputs/apk/release -name "*-release.apk" ! -name "*unsigned*" 2>/dev/null | head -1)
+          REL_UNSIGNED=$(find app/build/outputs/apk/release -name "*unsigned*.apk" 2>/dev/null | head -1)
+          DBG=$(find app/build/outputs/apk/debug -name "*.apk" 2>/dev/null | head -1)
+
+          SIGNED=no
+          if [ -n "$REL_SIGNED" ]; then
+            cp "$REL_SIGNED" "build-output/zhiwei-launcher-v${VER}-release.apk"
+            SIGNED=yes
+          elif [ -n "$REL_UNSIGNED" ]; then
+            cp "$REL_UNSIGNED" "build-output/zhiwei-launcher-v${VER}-release-unsigned.apk"
+          fi
+          if [ -n "$DBG" ]; then
+            cp "$DBG" "build-output/zhiwei-launcher-v${VER}-debug.apk"
+          fi
 
           {
             echo "## 构建信息 / Build Info"
             echo ""
-            echo "- 版本 / Version: 1.0.0"
-            echo "- 版本号 / VersionCode: 1"
+            echo "- 版本 / Version: ${VER}"
+            echo "- 版本号 / VersionCode: ${VCODE}"
             echo "- 包名 / Package: com.zhiwei.launcher"
-            echo "- 提交 / Commit: $GITHUB_SHA"
+            echo "- 提交 / Commit: ${GITHUB_SHA}"
+            echo "- Release 已签名 / Signed: ${SIGNED}"
             echo ""
             echo "### SHA-256"
           } > build-output/build-info.txt
@@ -62,6 +92,21 @@ jobs:
             echo "- $(basename "$f"): \`$(sha256sum "$f" | cut -d' ' -f1)\`" >> build-output/build-info.txt
           done
 
+          # 签名证书指纹（仅签名包）
+          if [ "$SIGNED" = "yes" ]; then
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+            {
+              echo ""
+              echo "### 签名证书 / Signing Certificate"
+              echo '```'
+              "$APKSIGNER" verify --print-certs "build-output/zhiwei-launcher-v${VER}-release.apk" \
+                | grep -E 'Signer #1 certificate (DN|SHA-256)'
+              echo '```'
+            } >> build-output/build-info.txt
+          fi
+
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          echo "SIGNED=$SIGNED" >> "$GITHUB_ENV"
           cat build-output/build-info.txt
 
       - name: Upload artifacts
@@ -70,3 +115,16 @@ jobs:
           name: zhiwei-launcher
           path: build-output/
           retention-days: 30
+
+      - name: Publish Release
+        if: github.event_name == 'push' || inputs.publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VER }}
+          name: 知微桌面 v${{ env.VER }}
+          body_path: build-output/build-info.txt
+          files: build-output/*.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

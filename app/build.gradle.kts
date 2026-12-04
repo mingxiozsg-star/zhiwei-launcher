@@ -20,6 +20,20 @@ android {
         }
     }
 
+    // 仅当 CI 提供密钥库时启用签名；未配置的本地构建保持 unsigned
+    val ksB64 = System.getenv("SIGNING_KEY_BASE64")
+    if (!ksB64.isNullOrBlank()) {
+        val ksFile = layout.buildDirectory.file("zhiwei-release.jks").get().asFile
+        ksFile.parentFile?.mkdirs()
+        ksFile.writeBytes(java.util.Base64.getDecoder().decode(ksB64))
+        signingConfigs.create("release") {
+            storeFile = ksFile
+            storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+            keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -27,6 +41,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (!ksB64.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
