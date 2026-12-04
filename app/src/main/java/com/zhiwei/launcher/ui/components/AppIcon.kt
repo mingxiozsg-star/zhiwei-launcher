@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -127,9 +128,9 @@ fun AppIcon(
                     scaleY = scale
                 }
                 .onGloballyPositioned { coords ->
-                    onCenterChanged?.let {
-                        val pos = coords.positionInRoot()
-                        it(
+                    onCenterChanged?.let { cb ->
+                        val pos = coords.positionInWindow()
+                        cb(
                             entry,
                             pos.x + coords.size.width / 2f,
                             pos.y + coords.size.height / 2f,

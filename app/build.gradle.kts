@@ -43,11 +43,18 @@ android {
     }
 }
 
-// Force use of ARM64 binaries for AAPT2 in Proot environment
-configurations.all {
-    resolutionStrategy.eachDependency {
-        if (requested.group == "com.android.tools.build" && requested.name == "aapt2") {
-            useTarget("com.android.tools.build:aapt2:${'$'}{requested.version}:linux-aarch64")
+// 仅在本地 ARM64（如 Proot/Termux）环境强制使用 aarch64 版 AAPT2。
+// GitHub Actions 的 runner 是 x86_64，必须走默认分类器，否则会 exec format error。
+val isArm64 = System.getProperty("os.arch")?.lowercase()?.let {
+    it == "aarch64" || it == "arm64"
+} ?: false
+
+if (isArm64) {
+    configurations.all {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "com.android.tools.build" && requested.name == "aapt2") {
+                useTarget("com.android.tools.build:aapt2:${'$'}{requested.version}:linux-aarch64")
+            }
         }
     }
 }

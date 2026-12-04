@@ -19,8 +19,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # ubuntu-latest runner 已预装 Android SDK（ANDROID_HOME 已就绪）
+      # 无需 android-actions/setup-android，避免 sdkmanager 拉取 tools 包失败
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_HOME/platforms" || true
+          ls "$ANDROID_HOME/build-tools" || true
 
       - name: Grant execute permission
         run: chmod +x gradlew
@@ -29,28 +35,33 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Release APK
-        run: ./gradlew assembleRelease --stacktrace
+        run: ./gradlew assembleRelease --stacktrace --no-daemon
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug --stacktrace --no-daemon
 
       - name: Generate build info
         run: |
           mkdir -p build-output
-          cp app/build/outputs/apk/release/app-release-unsigned.apk build-output/ 2>/dev/null || true
-          cp app/build/outputs/apk/debug/app-debug.apk build-output/ 2>/dev/null || true
+          find app/build/outputs/apk -name "*.apk" -exec cp {} build-output/ \; 2>/dev/null || true
+          ls -la build-output/
 
-          echo "## 构建信息 / Build Info" > build-output/build-info.txt
-          echo "" >> build-output/build-info.txt
-          echo "版本 / Version: 1.0.0" >> build-output/build-info.txt
-          echo "版本号 / VersionCode: 1" >> build-output/build-info.txt
-          echo "包名 / Package: com.zhiwei.launcher" >> build-output/build-info.txt
-          echo "" >> build-output/build-info.txt
-          echo "### SHA-256" >> build-output/build-info.txt
+          {
+            echo "## 构建信息 / Build Info"
+            echo ""
+            echo "- 版本 / Version: 1.0.0"
+            echo "- 版本号 / VersionCode: 1"
+            echo "- 包名 / Package: com.zhiwei.launcher"
+            echo "- 提交 / Commit: $GITHUB_SHA"
+            echo ""
+            echo "### SHA-256"
+          } > build-output/build-info.txt
+
           for f in build-output/*.apk; do
             [ -f "$f" ] || continue
-            echo "$(basename "$f"): $(sha256sum "$f" | cut -d' ' -f1)" >> build-output/build-info.txt
+            echo "- $(basename "$f"): \`$(sha256sum "$f" | cut -d' ' -f1)\`" >> build-output/build-info.txt
           done
+
           cat build-output/build-info.txt
 
       - name: Upload artifacts
