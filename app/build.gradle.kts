@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -25,7 +27,7 @@ android {
     if (!ksB64.isNullOrBlank()) {
         val ksFile = layout.buildDirectory.file("zhiwei-release.jks").get().asFile
         ksFile.parentFile?.mkdirs()
-        ksFile.writeBytes(java.util.Base64.getDecoder().decode(ksB64))
+        ksFile.writeBytes(Base64.getDecoder().decode(ksB64))
         signingConfigs.create("release") {
             storeFile = ksFile
             storePassword = System.getenv("SIGNING_STORE_PASSWORD")
