@@ -68,20 +68,31 @@ A highly customizable Android launcher with configurable open/exit animations.
 
 ---
 
-## 构建 / Build
+## 构建与发布 / Build & Release
 
-**本项目不在本地编译，统一由 GitHub Actions CI 构建。**
+**本项目不在本地编译，统一由 GitHub Actions CI 构建并自动发布。**
 
-This project is **not** built locally. All builds go through GitHub Actions CI.
+This project is **not** built locally. All builds and releases go through GitHub Actions CI.
 
-推送到 `main` 或 `master` 自动触发，也可在 Actions 页手动运行 `workflow_dispatch`。
+推送到 `main` 自动触发构建 → 签名 → 发布 Release；也可在 Actions 页手动运行 `workflow_dispatch`。
 
-产物 / Artifacts：
-- `build-output/app-release-unsigned.apk`
-- `build-output/app-debug.apk`
-- `build-output/build-info.txt`（版本号 + SHA-256 校验值）
+Pushing to `main` automatically builds, signs, and publishes a Release. Manual runs are available via `workflow_dispatch`.
 
-在 Actions 运行页的 **Artifacts** 区域下载 `zhiwei-launcher` 即可。
+**产物 / Artifacts**
+- `zhiwei-launcher-v<版本>-release.apk` —— **已签名，可直接安装 / signed, directly installable**
+- `zhiwei-launcher-v<版本>-debug.apk` —— 调试包，便于对比
+- `build-info.txt` —— 版本号、SHA-256、签名证书指纹
+
+**签名 / Signing**
+密钥库通过仓库 Secrets 注入（`SIGNING_KEY_BASE64` / `SIGNING_STORE_PASSWORD` / `SIGNING_KEY_ALIAS` / `SIGNING_KEY_PASSWORD`），
+不会出现在仓库中。未配置 Secrets 时 CI 仍可构建，但产物为 unsigned 包。
+
+The keystore is injected via repository Secrets and never committed. Without Secrets the CI still builds, but the output is unsigned.
+
+证书指纹 / Certificate SHA-256：`40:6F:59:13:23:CD:48:E9:7D:74:C0:A4:99:E2:0F:55:A2:E4:50:35:27:8B:75:A1:16:3D:F6:0A:24:38:F5:CA`
+
+> 签名密钥一经发布不可更换，否则用户无法覆盖安装。
+> The signing key must never be replaced after release, or users cannot upgrade in place.
 
 ---
 
