@@ -20,7 +20,9 @@ import kotlinx.coroutines.launch
  * 桌面三套动画的统一状态机：
  *  - launchProgress  0->1  打开应用时桌面收起
  *  - enterProgress   0->1  从应用返回时桌面浮现
- *  - introIndex      首屏图标逐个入场
+ *
+ * 关键设计：打开应用时，`startActivity` 与收起动画**并行**触发，
+ * 而不是"动画播完再启动"——后者正是用户感知到的"跳转"来源。
  */
 class LauncherAnimState(private val scope: CoroutineScope) {
 
@@ -43,24 +45,37 @@ class LauncherAnimState(private val scope: CoroutineScope) {
         private set
 
     /**
-     * 播放打开动画，动画结束后才真正 startActivity，
-     * 这样用户看到的是"桌面收起 -> 应用出现"的连贯感。
+     * 播放打开动画。
+     *
+     * [start] 会**立即**被调用（触发 startActivity 与系统级图标展开过渡），
+     * 桌面自身的收起动画随后并行播放，因此不会产生等待空档。
+     *
+     * @return start 是否成功；失败则复位并返回 false
      */
     fun playLaunch(
         entry: AppEntry,
         originCenter: Offset,
         iconSizePx: Float,
         cfg: LauncherConfig,
-        onFinished: () -> Unit
-    ) {
+        start: () -> Boolean
+    ): Boolean {
         origin = originCenter
         originSize = iconSizePx
         launching = entry
 
-        if (cfg.launchAnim == LaunchAnimType.NONE || cfg.launchDuration <= 0) {
-            onFinished()
-            return
+        // 先启动目标应用 —— 系统过渡立即开始
+        val started = start()
+        if (!started) {
+            launching = null
+            scope.launch { launchProgress.snapTo(0f) }
+            return false
         }
+
+        if (cfg.launchAnim == LaunchAnimType.NONE || cfg.launchDuration <= 0) {
+            return true
+        }
+
+        // 桌面收缩与系统过渡并行，不阻塞启动
         scope.launch {
             launchProgress.snapTo(0f)
             launchProgress.animateTo(
@@ -70,8 +85,8 @@ class LauncherAnimState(private val scope: CoroutineScope) {
                     easing = cfg.launchEasing.toEasing()
                 )
             )
-            onFinished()
         }
+        return true
     }
 
     /** Activity 重新可见时调用：重置并播放"回到桌面"动画 */

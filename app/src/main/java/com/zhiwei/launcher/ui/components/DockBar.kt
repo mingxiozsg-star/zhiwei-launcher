@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -19,13 +20,16 @@ import com.zhiwei.launcher.data.AppEntry
 import com.zhiwei.launcher.data.GlassStyle
 import com.zhiwei.launcher.data.LauncherConfig
 
-/** 底部停靠栏，带可选玻璃材质 */
+/**
+ * 底部停靠栏，iOS 风格：圆角胶囊 + 可选玻璃材质。
+ * 图标不显示名称，与 iOS Dock 一致。
+ */
 @Composable
 fun DockBar(
     apps: List<AppEntry>,
     cfg: LauncherConfig,
     modifier: Modifier = Modifier,
-    onIconCenter: (AppEntry, Float, Float, Float) -> Unit,
+    onBoundsChanged: (AppEntry, Float, Float, Float, Float) -> Unit,
     onLaunch: (AppEntry) -> Unit
 ) {
     if (!cfg.dockEnabled || apps.isEmpty()) return
@@ -37,14 +41,15 @@ fun DockBar(
             .fillMaxWidth()
             .padding(horizontal = cfg.pageHorizontalPadding.dp)
             .height(cfg.dockHeight.dp)
+            .clip(shape)
             .background(brushFor(cfg.dockGlass, cfg.accentColor), shape)
             .then(
                 if (cfg.dockGlass != GlassStyle.NONE)
                     Modifier.border(
-                        width = 1.dp,
+                        width = 0.8.dp,
                         brush = Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.28f),
+                                Color.White.copy(alpha = 0.26f),
                                 Color.White.copy(alpha = 0.04f)
                             )
                         ),
@@ -67,13 +72,14 @@ fun DockBar(
                     cfg = cfg,
                     showLabel = false,
                     modifier = Modifier.weight(1f),
-                    onCenterChanged = { e, cx, cy, sz -> onIconCenter(e, cx, cy, sz) },
+                    onBoundsChanged = onBoundsChanged,
                     onClick = onLaunch
                 )
             }
         }
     }
 }
+
 /** 玻璃材质笔刷 */
 fun brushFor(style: GlassStyle, accent: Long): Brush = when (style) {
     GlassStyle.NONE -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))

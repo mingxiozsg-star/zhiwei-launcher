@@ -90,13 +90,12 @@ fun BackgroundLayer(cfg: LauncherConfig, modifier: Modifier = Modifier) {
                 Box(Modifier.fillMaxSize().background(Color(cfg.solidColor)))
                 val bmp = image.value
                 if (bmp != null) {
+                    // Modifier.blur 需要 API 31+，低版本直接不模糊，避免运行时无声失效
+                    val blurable = cfg.wallpaperBlur > 0f && android.os.Build.VERSION.SDK_INT >= 31
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .then(
-                                if (cfg.wallpaperBlur > 0f) Modifier.blur(cfg.wallpaperBlur.dp)
-                                else Modifier
-                            )
+                            .then(if (blurable) Modifier.blur(cfg.wallpaperBlur.dp) else Modifier)
                     ) {
                         androidx.compose.foundation.Image(
                             bitmap = bmp,

@@ -2,50 +2,50 @@ package com.zhiwei.launcher.data
 
 /** 图标形状 */
 enum class IconShape(val label: String) {
-    ORIGINAL("原始形状"),
-    ROUNDED("圆角矩形"),
+    ORIGINAL("原始"),
+    ROUNDED("圆角"),
     CIRCLE("圆形"),
-    SQUARE("正方形"),
+    SQUARE("方形"),
     IRREGULAR("超椭圆")
 }
 
 /** 背景模式 */
 enum class BackgroundMode(val label: String) {
     COLOR("纯色"),
-    GRADIENT("渐变色"),
+    GRADIENT("渐变"),
     WALLPAPER("系统壁纸"),
-    IMAGE("自定义图片")
+    IMAGE("自定义")
 }
 
 /** 打开应用动画（桌面收缩方向） */
 enum class LaunchAnimType(val label: String) {
-    NONE("无动画"),
-    ZOOM_OUT("缩放淡出"),
-    FADE_OUT("纯淡出"),
-    DROP("下坠收缩"),
-    ZOOM_BLUR("放大模糊"),
-    SPIN_OUT("旋转飞出"),
-    SLIDE_UP("上滑消失"),
-    COLLAPSE("向图标收拢")
+    NONE("无"),
+    ZOOM_OUT("缩放"),
+    FADE_OUT("淡出"),
+    DROP("下坠"),
+    ZOOM_BLUR("模糊"),
+    SPIN_OUT("旋转"),
+    SLIDE_UP("上滑"),
+    COLLAPSE("收拢")
 }
 
 /** 退出应用 / 回到桌面动画（桌面入场方向） */
 enum class EnterAnimType(val label: String) {
-    NONE("无动画"),
-    ZOOM_IN("缩放浮现"),
-    FADE_IN("纯淡入"),
-    RISE("自下上浮"),
-    SPRING("弹性回弹"),
-    ZOOM_BLUR("模糊聚焦"),
-    FALL_DOWN("自上落下")
+    NONE("无"),
+    ZOOM_IN("缩放"),
+    FADE_IN("淡入"),
+    RISE("上浮"),
+    SPRING("回弹"),
+    ZOOM_BLUR("模糊"),
+    FALL_DOWN("下落")
 }
 
 /** 缓动曲线 */
 enum class EasingType(val label: String) {
-    STANDARD("标准减速"),
-    EMPHASIZED("强调曲线"),
-    OVERSHOOT("回弹超调"),
-    ANTICIPATE("蓄力回抽"),
+    STANDARD("标准"),
+    EMPHASIZED("强调"),
+    OVERSHOOT("超调"),
+    ANTICIPATE("蓄力"),
     LINEAR("线性")
 }
 
@@ -72,30 +72,35 @@ enum class LabelWeight(val label: String) {
 
 /**
  * 桌面全部可自定义项。
- * 新增字段请同时更新 [ConfigStore] 的读写与 [LauncherConfig.DEFAULT] 注释。
+ * 新增字段请同时更新 [ConfigStore] 的读写。
+ *
+ * 默认值按 iOS 桌面取向设定：4 列 × 6 行全平铺、超椭圆图标、无 Dock 玻璃底。
  */
 data class LauncherConfig(
     // ---------- 网格布局 ----------
     val columns: Int = 4,
-    val rows: Int = 5,
+    val rows: Int = 6,
     val horizontalGap: Int = 8,      // dp
-    val verticalGap: Int = 12,       // dp
-    val pageHorizontalPadding: Int = 16, // dp
+    val verticalGap: Int = 10,       // dp
+    val pageHorizontalPadding: Int = 20, // dp
 
     // ---------- 图标 ----------
-    val iconSize: Int = 56,          // dp
-    val iconShape: IconShape = IconShape.ROUNDED,
+    val iconSize: Int = 60,          // dp
+    val iconShape: IconShape = IconShape.IRREGULAR,
     val iconCornerPercent: Int = 30, // 0..50，仅 ROUNDED 生效
     val iconPadding: Int = 4,        // dp，图标内容内缩
+    val iconShadow: Boolean = true,  // iOS 图标轻微投影
     val showLabel: Boolean = true,
-    val labelSize: Int = 12,         // sp
-    val labelWeight: LabelWeight = LabelWeight.MEDIUM,
+    val labelSize: Int = 11,         // sp
+    val labelWeight: LabelWeight = LabelWeight.NORMAL,
     val labelMaxLines: Int = 1,
-    val iconPressScale: Float = 0.88f,
+    val iconPressScale: Float = 0.90f,
     val iconHaptic: Boolean = true,
 
     // ---------- 停靠栏 ----------
     val dockEnabled: Boolean = true,
+    /** Dock 中显示的图标（AppEntry.key 列表）。为空则自动取前 dockCount 个 */
+    val dockPackages: List<String> = emptyList(),
     val dockCount: Int = 4,
     val dockHeight: Int = 84,        // dp
     val dockGlass: GlassStyle = GlassStyle.LIGHT,
@@ -131,6 +136,8 @@ data class LauncherConfig(
     val launchDuration: Int = 240,   // ms
     val launchEasing: EasingType = EasingType.EMPHASIZED,
     val launchFocusFromIcon: Boolean = true, // 以点击图标为缩放原点
+    /** 使用系统级图标展开过渡（真·从图标展开，非桌面自演） */
+    val launchSystemTransition: Boolean = true,
 
     // ---------- 退出 / 回到桌面动画 ----------
     val enterAnim: EnterAnimType = EnterAnimType.ZOOM_IN,

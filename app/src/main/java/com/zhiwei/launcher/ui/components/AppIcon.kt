@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -29,8 +30,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -50,15 +51,19 @@ import kotlin.math.pow
 import kotlin.math.sign
 import kotlin.math.sin
 
-/** 超椭圆（squircle）形状，n 越大越接近方形 */
-class SquircleShape(private val n: Float = 4f) : Shape {
+/**
+ * 超椭圆（squircle）形状。
+ * iOS 图标用的正是 n≈5 的超椭圆，比单纯的圆角矩形更"饱满"：
+ * 直边更长、四角过渡更连续，视觉上不会出现圆角矩形的"骨头感"。
+ */
+class SquircleShape(private val n: Float = 5f) : Shape {
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: androidx.compose.ui.unit.Density
     ): Outline {
         val path = Path()
-        val steps = 96
+        val steps = 128
         val a = size.width / 2f
         val b = size.height / 2f
         val cx = a
@@ -79,11 +84,24 @@ class SquircleShape(private val n: Float = 4f) : Shape {
 
 /** 根据配置解析出裁剪形状 */
 fun resolveIconShape(cfg: LauncherConfig): Shape = when (cfg.iconShape) {
-    IconShape.ORIGINAL -> RoundedCornerShape(0.dp)
+    // 不裁剪，保留应用原始图标（含自适应图标自带的形状）
+    IconShape.ORIGINAL -> RectangleShape
+    // iOS 默认：基于尺寸比例的圆角矩形
     IconShape.ROUNDED -> RoundedCornerShape(cfg.iconCornerPercent)
     IconShape.CIRCLE -> CircleShape
+    // 严格正方形，四角不圆润
     IconShape.SQUARE -> RoundedCornerShape(0.dp)
-    IconShape.IRREGULAR -> SquircleShape(4f)
+    // iOS squircle
+    IconShape.IRREGULAR -> SquircleShape(5f)
+}
+
+/** 不裁剪的矩形形状 */
+private val RectangleShape: Shape = object : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: androidx.compose.ui.unit.Density
+    ): Outline = Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
 }
 
 private fun LabelWeight.toFontWeight(): FontWeight = when (this) {
@@ -95,7 +113,10 @@ private fun LabelWeight.toFontWeight(): FontWeight = when (this) {
 
 /**
  * 桌面应用图标。
- * [onClickWithBounds] 回传图标在根节点中的中心点与尺寸，供 COLLAPSE 动画做缩放原点。
+ *
+ * [onBoundsChanged] 回传图标在**窗口**坐标系中的矩形（px），
+ * 供系统级 scale-up 过渡使用。用 boundsInWindow 一次性拿到左上角与尺寸，
+ * 避免 center 坐标再反算带来的舍入误差。
  */
 @Composable
 fun AppIcon(
@@ -103,7 +124,7 @@ fun AppIcon(
     cfg: LauncherConfig,
     showLabel: Boolean = cfg.showLabel,
     modifier: Modifier = Modifier,
-    onCenterChanged: ((entry: AppEntry, centerX: Float, centerY: Float, sizePx: Float) -> Unit)? = null,
+    onBoundsChanged: ((entry: AppEntry, left: Float, top: Float, width: Float, height: Float) -> Unit)? = null,
     onClick: (AppEntry) -> Unit
 ) {
     val iconState = rememberAppIconBitmap(entry)
@@ -128,16 +149,23 @@ fun AppIcon(
                     scaleY = scale
                 }
                 .onGloballyPositioned { coords ->
-                    onCenterChanged?.let { cb ->
-                        val pos = coords.positionInWindow()
-                        cb(
-                            entry,
-                            pos.x + coords.size.width / 2f,
-                            pos.y + coords.size.height / 2f,
-                            coords.size.width.toFloat()
-                        )
+                    onBoundsChanged?.let { cb ->
+                        val r = coords.boundsInWindow()
+                        if (r.width > 0f && r.height > 0f) {
+                            cb(entry, r.left, r.top, r.width, r.height)
+                        }
                     }
                 }
+                .then(
+                    // iOS 风格投影：非常轻微，只在图标下方一点点
+                    if (cfg.iconShadow) Modifier.shadow(
+                        elevation = 3.dp,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = 0.28f),
+                        spotColor = Color.Black.copy(alpha = 0.32f)
+                    ) else Modifier
+                )
                 .clip(shape)
                 .clickable(
                     interactionSource = interaction,
@@ -183,7 +211,7 @@ fun AppIcon(
                 textAlign = TextAlign.Center,
                 lineHeight = (cfg.labelSize + 3).sp,
                 modifier = Modifier
-                    .padding(top = with(density) { 4.dp })
+                    .padding(top = with(density) { 5.dp })
                     .fillMaxWidth()
             )
         }

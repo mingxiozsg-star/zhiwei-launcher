@@ -9,6 +9,10 @@ import androidx.compose.ui.unit.dp
 import com.zhiwei.launcher.data.EnterAnimType
 import com.zhiwei.launcher.data.LaunchAnimType
 
+/** Modifier.blur 仅在 Android 12（API 31）及以上可用，低版本必须跳过 */
+private val supportsBlur: Boolean
+    get() = android.os.Build.VERSION.SDK_INT >= 31
+
 /**
  * 打开应用动画 —— 作用在整个桌面内容层上。
  * [originFraction] 为点击图标在桌面容器内的相对位置（0..1），
@@ -73,7 +77,7 @@ fun Modifier.launchAnimation(
         }
     }
 
-    return if (type == LaunchAnimType.ZOOM_BLUR) {
+    return if (type == LaunchAnimType.ZOOM_BLUR && supportsBlur) {
         base.blur((26f * p).dp)
     } else {
         base
@@ -129,7 +133,7 @@ fun Modifier.enterAnimation(
         }
     }
 
-    return if (type == EnterAnimType.ZOOM_BLUR) {
+    return if (type == EnterAnimType.ZOOM_BLUR && supportsBlur) {
         base.blur((18f * (1f - p)).dp)
     } else {
         base

@@ -3,6 +3,7 @@ package com.zhiwei.launcher.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,17 +17,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.zhiwei.launcher.anim.LauncherAnimState
@@ -44,51 +48,58 @@ import com.zhiwei.launcher.ui.components.PageIndicator
 import kotlin.math.max
 
 /**
- * 桌面主界面。
- * 层级：背景 -> 内容(时钟 + 分页网格) + Dock + 指示器
- * 动画：launchAnimation 作用于内容与 Dock，enterAnimation 反向浮现
+ * 桌面主界面（iPhone 式全平铺，无应用抽屉）。
+ *
+ * 层级：背景 → 内容(时钟 + 全平铺分页网格 + 指示点) + Dock
+ * 网格行**均分可用高度**，图标垂直居中，不再挤在上半屏。
  */
 @Composable
 fun LauncherScreen(
     apps: List<AppEntry>,
     cfg: LauncherConfig,
     animState: LauncherAnimState,
-    onLaunch: (AppEntry, Offset, Float) -> Unit,
+    onLaunch: (AppEntry, Rect) -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    // 图标在窗口坐标系中的矩形（px）
+    val bounds = remember { mutableMapOf<String, Rect>() }
+    // 内容容器的窗口矩形，用于把图标坐标换算成容器内相对比例
+    var contentRect by remember { mutableStateOf(Rect.Zero) }
+    var contentHeightPx by remember { mutableStateOf(0f) }
 
-    // 图标位置索引：key -> (中心X, 中心Y, 尺寸)
-    val positions = remember { mutableMapOf<String, Triple<Float, Float, Float>>() }
-
-    val dockApps = remember(apps, cfg.dockCount) { apps.take(cfg.dockCount.coerceAtLeast(1)) }
-    val gridApps = remember(apps, cfg.dockEnabled, cfg.dockCount) {
-        if (cfg.dockEnabled) apps.drop(dockApps.size) else apps
+    val dockApps = remember(apps, cfg.dockPackages, cfg.dockCount) {
+        if (cfg.dockPackages.isNotEmpty()) {
+            cfg.dockPackages.mapNotNull { key -> apps.firstOrNull { it.key == key } }
+        } else {
+            apps.take(cfg.dockCount.coerceAtLeast(1))
+        }
+    }
+    val gridApps = remember(apps, cfg.dockEnabled, dockApps) {
+        if (cfg.dockEnabled) apps.filter { a -> dockApps.none { it.key == a.key } } else apps
     }
 
     val perPage = cfg.perPage
     val pageCount = max(1, (gridApps.size + perPage - 1) / perPage)
     val pagerState = rememberPagerState(pageCount = { pageCount })
 
-    // 首屏图标逐个入场
     val enterP = animState.enterProgress.value
     val launchP = animState.launchProgress.value
 
-    // 内容层变换原点（COLLAPSE 用点击图标位置）
-    val originFraction = remember(animState.origin) {
-        if (!cfg.launchFocusFromIcon) Offset(0.5f, 0.5f)
-        else {
-            val w = configuration.screenWidthDp.toFloat()
-            val h = configuration.screenHeightDp.toFloat()
-            val dx = with(density) { animState.origin.x.toDp().value }
-            val dy = with(density) { animState.origin.y.toDp().value }
+    // 收拢原点：把图标中心从窗口坐标换算到内容容器内的 0..1 比例
+    val originFraction = remember(animState.origin, contentRect, cfg.launchFocusFromIcon) {
+        if (!cfg.launchFocusFromIcon || contentRect.width <= 0f || contentRect.height <= 0f) {
+            Offset(0.5f, 0.5f)
+        } else {
             Offset(
-                (dx / w).coerceIn(0f, 1f),
-                (dy / h).coerceIn(0f, 1f)
+                ((animState.origin.x - contentRect.left) / contentRect.width).coerceIn(0f, 1f),
+                ((animState.origin.y - contentRect.top) / contentRect.height).coerceIn(0f, 1f)
             )
         }
+    }
+
+    fun fire(entry: AppEntry) {
+        val r = bounds[entry.key]
+        onLaunch(entry, r ?: Rect.Zero)
     }
 
     Box(
@@ -111,20 +122,24 @@ fun LauncherScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .enterAnimation(cfg.enterAnim, enterP, screenHeightPx)
-                .launchAnimation(cfg.launchAnim, launchP, originFraction, screenHeightPx)
+                .onGloballyPositioned { coords ->
+                    contentRect = coords.boundsInWindow()
+                    contentHeightPx = coords.size.height.toFloat()
+                }
+                .enterAnimation(cfg.enterAnim, enterP, contentHeightPx)
+                .launchAnimation(cfg.launchAnim, launchP, originFraction, contentHeightPx)
         ) {
             // 时钟
             if (cfg.showClock) {
                 ClockWidget(
                     cfg = cfg,
-                    modifier = Modifier.padding(top = 24.dp, bottom = 8.dp)
+                    modifier = Modifier.padding(top = 18.dp, bottom = 6.dp)
                 )
             } else {
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(12.dp))
             }
 
-            // 应用分页
+            // 应用分页：行均分高度
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -135,36 +150,29 @@ fun LauncherScreen(
                 val start = page * perPage
                 val pageApps = gridApps.drop(start).take(perPage)
 
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Top
-                ) {
-                    var index = 0
-                    repeat(cfg.rows) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    repeat(cfg.rows) { row ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = (cfg.verticalGap / 2).dp),
-                            horizontalArrangement = Arrangement.spacedBy(cfg.horizontalGap.dp)
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(cfg.horizontalGap.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             repeat(cfg.columns) { col ->
-                                val i = index++
+                                val i = row * cfg.columns + col
                                 val entry = pageApps.getOrNull(i)
                                 if (entry == null) {
                                     Spacer(Modifier.weight(1f))
                                 } else {
-                                    val globalIndex = start + i
                                     IconSlot(
                                         entry = entry,
                                         cfg = cfg,
-                                        globalIndex = globalIndex,
-                                        onCenter = { e, x, y, s -> positions[e.key] = Triple(x, y, s) },
-                                        onClick = { e ->
-                                            val pos = positions[e.key]
-                                            val center = if (pos != null) Offset(pos.first, pos.second) else Offset.Zero
-                                            val size = pos?.third ?: 0f
-                                            onLaunch(e, center, size)
+                                        globalIndex = start + i,
+                                        onBounds = { e, left, top, w, h ->
+                                            bounds[e.key] = Rect(left, top, left + w, top + h)
                                         },
+                                        onClick = { e -> fire(e) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -174,32 +182,33 @@ fun LauncherScreen(
                 }
             }
 
-            // 页面指示器
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                PageIndicator(
-                    pageCount = pageCount,
-                    currentPage = pagerState.currentPage,
-                    cfg = cfg
-                )
+            // 页面指示点
+            if (cfg.showPageIndicator) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PageIndicator(
+                        pageCount = pageCount,
+                        currentPage = pagerState.currentPage,
+                        cfg = cfg
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(8.dp))
             }
 
             // 停靠栏
             DockBar(
                 apps = dockApps,
                 cfg = cfg,
-                modifier = Modifier.padding(bottom = 12.dp),
-                onIconCenter = { e, x, y, s -> positions[e.key] = Triple(x, y, s) },
-                onLaunch = { e ->
-                    val pos = positions[e.key]
-                    val center = if (pos != null) Offset(pos.first, pos.second) else Offset.Zero
-                    val size = pos?.third ?: 0f
-                    onLaunch(e, center, size)
-                }
+                modifier = Modifier.padding(bottom = 10.dp),
+                onBoundsChanged = { e, left, top, w, h ->
+                    bounds[e.key] = Rect(left, top, left + w, top + h)
+                },
+                onLaunch = { e -> fire(e) }
             )
         }
     }
@@ -211,13 +220,15 @@ private fun IconSlot(
     entry: AppEntry,
     cfg: LauncherConfig,
     globalIndex: Int,
-    onCenter: (AppEntry, Float, Float, Float) -> Unit,
+    onBounds: (AppEntry, Float, Float, Float, Float) -> Unit,
     onClick: (AppEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     val travelPx = with(density) { 420.dp.toPx() }
-    val intro = remember(entry.key, cfg.introAnimEnabled) { Animatable(if (cfg.introAnimEnabled) 0f else 1f) }
+    val intro = remember(entry.key, cfg.introAnimEnabled) {
+        Animatable(if (cfg.introAnimEnabled) 0f else 1f)
+    }
 
     LaunchedEffect(entry.key, cfg.introAnimEnabled) {
         if (cfg.introAnimEnabled) {
@@ -234,7 +245,6 @@ private fun IconSlot(
         }
     }
 
-    // 图标入场只由 intro 控制，整体浮现由外层 enterAnimation 负责，避免双重淡入
     AppIcon(
         entry = entry,
         cfg = cfg,
@@ -243,7 +253,7 @@ private fun IconSlot(
             fromBottom = cfg.introFromBottom,
             travelPx = travelPx
         ),
-        onCenterChanged = onCenter,
+        onBoundsChanged = onBounds,
         onClick = onClick
     )
 }

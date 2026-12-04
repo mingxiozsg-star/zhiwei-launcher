@@ -5,20 +5,26 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,8 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.clickable
+import com.zhiwei.launcher.data.AppEntry
+import com.zhiwei.launcher.data.AppLauncher
+import com.zhiwei.launcher.data.AppRepository
 import com.zhiwei.launcher.data.BackgroundMode
 import com.zhiwei.launcher.data.ConfigStore
 import com.zhiwei.launcher.data.EasingType
@@ -38,11 +45,50 @@ import com.zhiwei.launcher.data.IconShape
 import com.zhiwei.launcher.data.LabelWeight
 import com.zhiwei.launcher.data.LaunchAnimType
 import com.zhiwei.launcher.data.SortMode
+import com.zhiwei.launcher.ui.ios.IOS
+import com.zhiwei.launcher.ui.ios.IOSAppPickerPage
+import com.zhiwei.launcher.ui.ios.IOSCard
+import com.zhiwei.launcher.ui.ios.IOSColorPicker
+import com.zhiwei.launcher.ui.ios.IOSIntSliderRow
+import com.zhiwei.launcher.ui.ios.IOSRow
+import com.zhiwei.launcher.ui.ios.IOSRowDivider
+import com.zhiwei.launcher.ui.ios.IOSSectionFooter
+import com.zhiwei.launcher.ui.ios.IOSSectionHeader
+import com.zhiwei.launcher.ui.ios.IOSSegmented
+import com.zhiwei.launcher.ui.ios.IOSSliderRow
+import com.zhiwei.launcher.ui.ios.IOSSwitch
+import com.zhiwei.launcher.ui.ios.IOSTheme
+import com.zhiwei.launcher.ui.ios.IOSTextField
+
+/** 常用色板 */
+private val AccentPalette = listOf(
+    0xFFFF5FA2, 0xFF007AFF, 0xFF34C759, 0xFFFF9500,
+    0xFFFF3B30, 0xFFAF52DE, 0xFF5AC8FA, 0xFFFFFFFF
+)
+
+private val BgPalette = listOf(
+    0xFF0E0B14, 0xFF000000, 0xFF1C1C1E, 0xFF2C2C2E,
+    0xFF1B1026, 0xFF0A0A12, 0xFF101820, 0xFF141B2E
+)
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val cfg by ConfigStore.config.collectAsState()
     val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val theme = remember(dark) { IOSTheme(dark) }
+
+    var showHiddenPicker by remember { mutableStateOf(false) }
+    var showDockPicker by remember { mutableStateOf(false) }
+    var allApps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+
+    // 加载全部应用（供隐藏 / Dock 选择）
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        allApps = AppRepository.sort(
+            AppRepository.loadApps(context, emptySet()),
+            cfg.sortMode
+        )
+    }
 
     val pickImage = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -60,414 +106,616 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    val hidden = remember(cfg.hiddenPackages) { cfg.hiddenPackages }
+    val dockSel = remember(cfg.dockPackages) { cfg.dockPackages.toSet() }
+
+    if (showHiddenPicker) {
+        IOSAppPickerPage(
+            title = "隐藏应用",
+            apps = allApps,
+            selected = hidden,
+            onToggle = { app ->
+                ConfigStore.edit { c ->
+                    val s = c.hiddenPackages.toMutableSet()
+                    if (!s.add(app.key)) s.remove(app.key)
+                    c.copy(hiddenPackages = s)
+                }
+            },
+            onDone = { showHiddenPicker = false },
+            theme = theme,
+            modifier = Modifier.systemBarsPadding()
+        )
+        return
+    }
+
+    if (showDockPicker) {
+        IOSAppPickerPage(
+            title = "Dock 应用",
+            apps = allApps,
+            selected = dockSel,
+            onToggle = { app ->
+                ConfigStore.edit { c ->
+                    val list = c.dockPackages.toMutableList()
+                    if (!list.remove(app.key)) list.add(app.key)
+                    c.copy(dockPackages = list)
+                }
+            },
+            onDone = { showDockPicker = false },
+            theme = theme,
+            modifier = Modifier.systemBarsPadding()
+        )
+        return
+    }
+
     Column(
         Modifier
             .fillMaxSize()
-            .background(SettingsColors.Bg)
+            .background(theme.bg)
     ) {
-        SettingsTopBar(title = "桌面设置", onBack = onBack)
+        // iOS 导航栏
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .systemBarsPadding()
+                .height(48.dp)
+                .padding(horizontal = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .clip(CircleShape)
+                    .clickable { onBack() }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "‹",
+                    color = IOS.SystemBlue,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Light
+                )
+                Text(
+                    text = "返回",
+                    color = IOS.SystemBlue,
+                    fontSize = IOS.BodySize
+                )
+            }
+            Text(
+                text = "桌面设置",
+                color = theme.label,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 48.dp)
         ) {
-            // ---------------- 布局 ----------------
-            item { SectionTitle("布局与网格") }
+            // ================= 默认桌面 =================
+            item { IOSSectionHeader("默认桌面", theme) }
             item {
-                SettingsCard {
-                    IntSliderRow("列数", cfg.columns, 3..7, { v ->
-                        ConfigStore.edit { it.copy(columns = v) }
-                    })
-                    IntSliderRow("行数", cfg.rows, 3..7, { v ->
-                        ConfigStore.edit { it.copy(rows = v) }
-                    })
-                    IntSliderRow("水平间距", cfg.horizontalGap, 0..32, { v ->
-                        ConfigStore.edit { it.copy(horizontalGap = v) }
-                    }, "dp")
-                    IntSliderRow("垂直间距", cfg.verticalGap, 0..48, { v ->
-                        ConfigStore.edit { it.copy(verticalGap = v) }
-                    }, "dp")
-                    IntSliderRow("页面左右边距", cfg.pageHorizontalPadding, 0..40, { v ->
-                        ConfigStore.edit { it.copy(pageHorizontalPadding = v) }
-                    }, "dp")
+                IOSCard(theme) {
+                    val ctx = LocalContext.current
+                    IOSRow(
+                        title = "设为默认桌面",
+                        subtitle = "替换系统桌面，成为按 Home 键的归属",
+                        theme = theme,
+                        showChevron = true,
+                        onClick = {
+                            AppLauncher.requestDefaultLauncher(ctx, null)
+                        }
+                    )
                 }
             }
-
-            // ---------------- 图标 ----------------
-            item { SectionTitle("图标外观") }
             item {
-                SettingsCard {
-                    IntSliderRow("图标大小", cfg.iconSize, 36..88, { v ->
-                        ConfigStore.edit { it.copy(iconSize = v) }
-                    }, "dp")
-                    OptionGroup(
-                        title = "图标形状",
+                IOSSectionFooter(
+                    "也可以打开 设置 → 应用 → 默认应用 → 桌面 手动选择「知微桌面」",
+                    theme
+                )
+            }
+
+            // ================= 布局 =================
+            item { IOSSectionHeader("布局与网格", theme) }
+            item {
+                IOSCard(theme) {
+                    IOSIntSliderRow("列数", cfg.columns, 3..7, { v ->
+                        ConfigStore.edit { it.copy(columns = v) }
+                    }, theme)
+                    IOSRowDivider(theme)
+                    IOSIntSliderRow("行数", cfg.rows, 3..7, { v ->
+                        ConfigStore.edit { it.copy(rows = v) }
+                    }, theme)
+                    IOSRowDivider(theme)
+                    IOSIntSliderRow("水平间距", cfg.horizontalGap, 0..32, { v ->
+                        ConfigStore.edit { it.copy(horizontalGap = v) }
+                    }, theme, "dp")
+                    IOSRowDivider(theme)
+                    IOSIntSliderRow("垂直间距", cfg.verticalGap, 0..48, { v ->
+                        ConfigStore.edit { it.copy(verticalGap = v) }
+                    }, theme, "dp")
+                    IOSRowDivider(theme)
+                    IOSIntSliderRow("页面边距", cfg.pageHorizontalPadding, 0..40, { v ->
+                        ConfigStore.edit { it.copy(pageHorizontalPadding = v) }
+                    }, theme, "dp")
+                }
+            }
+            item { IOSSectionFooter("所有图标平铺在桌面，无应用抽屉", theme) }
+
+            // ================= 图标 =================
+            item { IOSSectionHeader("图标外观", theme) }
+            item {
+                IOSCard(theme) {
+                    IOSSegmented(
                         options = IconShape.entries.toList(),
                         selected = cfg.iconShape,
                         labelOf = { it.label },
-                        onSelect = { s -> ConfigStore.edit { it.copy(iconShape = s) } }
+                        onSelect = { s -> ConfigStore.edit { it.copy(iconShape = s) } },
+                        theme = theme,
+                        modifier = Modifier.padding(12.dp),
+                        maxPerRow = 5
                     )
+                    IOSRowDivider(theme, 0.dp)
+                    IOSIntSliderRow("图标大小", cfg.iconSize, 36..88, { v ->
+                        ConfigStore.edit { it.copy(iconSize = v) }
+                    }, theme, "dp")
                     if (cfg.iconShape == IconShape.ROUNDED) {
-                        IntSliderRow("圆角比例", cfg.iconCornerPercent, 0..50, { v ->
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("圆角比例", cfg.iconCornerPercent, 0..50, { v ->
                             ConfigStore.edit { it.copy(iconCornerPercent = v) }
-                        }, "%")
+                        }, theme, "%")
                     }
-                    IntSliderRow("图标内边距", cfg.iconPadding, 0..16, { v ->
+                    IOSRowDivider(theme)
+                    IOSIntSliderRow("图标内边距", cfg.iconPadding, 0..16, { v ->
                         ConfigStore.edit { it.copy(iconPadding = v) }
-                    }, "dp")
-                    SwitchRow(
-                        title = "图标着色",
-                        subtitle = "把图标统一染成指定颜色",
-                        checked = cfg.iconTintEnabled,
-                        onCheckedChange = { v -> ConfigStore.edit { it.copy(iconTintEnabled = v) } }
+                    }, theme, "dp")
+                    IOSRowDivider(theme)
+                    IOSSwitchRow(
+                        title = "图标投影",
+                        subtitle = "iOS 风格的轻微阴影",
+                        checked = cfg.iconShadow,
+                        theme = theme,
+                        onCheckedChange = { v -> ConfigStore.edit { it.copy(iconShadow = v) } }
                     )
-                    if (cfg.iconTintEnabled) {
-                        ColorRow(
-                            title = "着色颜色",
-                            color = cfg.iconTintColor,
-                            palette = CommonPalette,
-                            onPick = { c -> ConfigStore.edit { it.copy(iconTintColor = c) } }
-                        )
-                    }
-                    SliderRow(
+                    IOSRowDivider(theme)
+                    IOSSliderRow(
                         title = "按压缩放",
                         value = cfg.iconPressScale,
-                        range = 0.6f..1f,
+                        onValueChange = { v -> ConfigStore.edit { it.copy(iconPressScale = v) } },
                         valueText = "${(cfg.iconPressScale * 100).toInt()}%",
-                        onValueChange = { v -> ConfigStore.edit { it.copy(iconPressScale = v) } }
+                        theme = theme,
+                        valueRange = 0.6f..1f
                     )
-                    SwitchRow(
+                    IOSRowDivider(theme)
+                    IOSSwitchRow(
                         title = "点击振动",
                         checked = cfg.iconHaptic,
+                        theme = theme,
                         onCheckedChange = { v -> ConfigStore.edit { it.copy(iconHaptic = v) } }
                     )
                 }
             }
 
-            // ---------------- 文字标签 ----------------
-            item { SectionTitle("名称标签") }
+            // ================= 标签 =================
+            item { IOSSectionHeader("名称标签", theme) }
             item {
-                SettingsCard {
-                    SwitchRow(
+                IOSCard(theme) {
+                    IOSSwitchRow(
                         title = "显示名称",
                         checked = cfg.showLabel,
+                        theme = theme,
                         onCheckedChange = { v -> ConfigStore.edit { it.copy(showLabel = v) } }
                     )
                     if (cfg.showLabel) {
-                        IntSliderRow("字号", cfg.labelSize, 8..18, { v ->
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("字号", cfg.labelSize, 8..18, { v ->
                             ConfigStore.edit { it.copy(labelSize = v) }
-                        }, "sp")
-                        IntSliderRow("最多行数", cfg.labelMaxLines, 1..3, { v ->
+                        }, theme, "sp")
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("最多行数", cfg.labelMaxLines, 1..3, { v ->
                             ConfigStore.edit { it.copy(labelMaxLines = v) }
-                        })
-                        OptionGroup(
-                            title = "字重",
+                        }, theme)
+                        IOSRowDivider(theme, 0.dp)
+                        IOSSegmented(
                             options = LabelWeight.entries.toList(),
                             selected = cfg.labelWeight,
                             labelOf = { it.label },
-                            onSelect = { w -> ConfigStore.edit { it.copy(labelWeight = w) } }
+                            onSelect = { w -> ConfigStore.edit { it.copy(labelWeight = w) } },
+                            theme = theme,
+                            modifier = Modifier.padding(12.dp),
+                            maxPerRow = 4
                         )
                     }
                 }
             }
 
-            // ---------------- 停靠栏 ----------------
-            item { SectionTitle("底部停靠栏") }
+            // ================= 停靠栏 =================
+            item { IOSSectionHeader("底部停靠栏", theme) }
             item {
-                SettingsCard {
-                    SwitchRow(
+                IOSCard(theme) {
+                    IOSSwitchRow(
                         title = "启用停靠栏",
                         checked = cfg.dockEnabled,
+                        theme = theme,
                         onCheckedChange = { v -> ConfigStore.edit { it.copy(dockEnabled = v) } }
                     )
                     if (cfg.dockEnabled) {
-                        IntSliderRow("图标数量", cfg.dockCount, 2..6, { v ->
-                            ConfigStore.edit { it.copy(dockCount = v) }
-                        })
-                        IntSliderRow("高度", cfg.dockHeight, 60..120, { v ->
+                        IOSRowDivider(theme)
+                        IOSRow(
+                            title = "自定义 Dock 应用",
+                            subtitle = "已选 ${cfg.dockPackages.size} 个",
+                            theme = theme,
+                            showChevron = true,
+                            onClick = { showDockPicker = true }
+                        )
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("高度", cfg.dockHeight, 60..120, { v ->
                             ConfigStore.edit { it.copy(dockHeight = v) }
-                        }, "dp")
-                        IntSliderRow("圆角", cfg.dockCornerPercent, 0..50, { v ->
+                        }, theme, "dp")
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("圆角", cfg.dockCornerPercent, 0..50, { v ->
                             ConfigStore.edit { it.copy(dockCornerPercent = v) }
-                        }, "%")
-                        OptionGroup(
-                            title = "玻璃材质",
+                        }, theme, "%")
+                        IOSRowDivider(theme, 0.dp)
+                        IOSSegmented(
                             options = GlassStyle.entries.toList(),
                             selected = cfg.dockGlass,
                             labelOf = { it.label },
-                            onSelect = { g -> ConfigStore.edit { it.copy(dockGlass = g) } }
+                            onSelect = { g -> ConfigStore.edit { it.copy(dockGlass = g) } },
+                            theme = theme,
+                            modifier = Modifier.padding(12.dp),
+                            maxPerRow = 3
                         )
                     }
                 }
             }
-
-            // ---------------- 背景 ----------------
-            item { SectionTitle("背景") }
             item {
-                SettingsCard {
-                    OptionGroup(
-                        title = "背景模式",
+                IOSSectionFooter(
+                    if (cfg.dockPackages.isEmpty()) "未指定时自动取前几个应用填满 Dock"
+                    else "Dock 中最多显示 ${cfg.dockPackages.size} 个已选应用",
+                    theme
+                )
+            }
+
+            // ================= 隐藏应用 =================
+            item { IOSSectionHeader("隐藏应用", theme) }
+            item {
+                IOSCard(theme) {
+                    IOSRow(
+                        title = "选择要隐藏的应用",
+                        subtitle = if (cfg.hiddenPackages.isEmpty()) "未隐藏任何应用"
+                        else "已隐藏 ${cfg.hiddenPackages.size} 个",
+                        theme = theme,
+                        showChevron = true,
+                        onClick = { showHiddenPicker = true }
+                    )
+                }
+            }
+
+            // ================= 背景 =================
+            item { IOSSectionHeader("背景", theme) }
+            item {
+                IOSCard(theme) {
+                    IOSSegmented(
                         options = BackgroundMode.entries.toList(),
                         selected = cfg.backgroundMode,
                         labelOf = { it.label },
-                        onSelect = { m -> ConfigStore.edit { it.copy(backgroundMode = m) } }
+                        onSelect = { m -> ConfigStore.edit { it.copy(backgroundMode = m) } },
+                        theme = theme,
+                        modifier = Modifier.padding(12.dp),
+                        maxPerRow = 4
                     )
                     when (cfg.backgroundMode) {
-                        BackgroundMode.COLOR -> ColorRow(
-                            title = "背景色",
-                            color = cfg.solidColor,
-                            palette = DarkPalette,
-                            onPick = { c -> ConfigStore.edit { it.copy(solidColor = c) } }
-                        )
+                        BackgroundMode.COLOR -> {
+                            IOSRowDivider(theme, 0.dp)
+                            IOSColorPicker(
+                                colors = BgPalette,
+                                selected = cfg.solidColor,
+                                onPick = { c -> ConfigStore.edit { it.copy(solidColor = c) } },
+                                theme = theme
+                            )
+                        }
 
                         BackgroundMode.GRADIENT -> {
-                            ColorRow(
-                                title = "渐变起始色",
-                                color = cfg.gradientStart,
-                                palette = DarkPalette,
-                                onPick = { c -> ConfigStore.edit { it.copy(gradientStart = c) } }
+                            IOSRowDivider(theme, 0.dp)
+                            IOSColorPicker(
+                                colors = BgPalette,
+                                selected = cfg.gradientStart,
+                                onPick = { c -> ConfigStore.edit { it.copy(gradientStart = c) } },
+                                theme = theme
                             )
-                            ColorRow(
-                                title = "渐变结束色",
-                                color = cfg.gradientEnd,
-                                palette = DarkPalette,
-                                onPick = { c -> ConfigStore.edit { it.copy(gradientEnd = c) } }
+                            IOSRowDivider(theme, 0.dp)
+                            IOSColorPicker(
+                                colors = BgPalette,
+                                selected = cfg.gradientEnd,
+                                onPick = { c -> ConfigStore.edit { it.copy(gradientEnd = c) } },
+                                theme = theme
                             )
-                            IntSliderRow("渐变角度", cfg.gradientAngle, 0..360, { v ->
+                            IOSIntSliderRow("渐变角度", cfg.gradientAngle, 0..360, { v ->
                                 ConfigStore.edit { it.copy(gradientAngle = v) }
-                            }, "°")
+                            }, theme, "°")
                         }
 
                         BackgroundMode.IMAGE -> {
-                            SettingRow(
+                            IOSRowDivider(theme)
+                            IOSRow(
                                 title = "选择图片",
                                 subtitle = if (cfg.backgroundImageUri.isBlank()) "未选择" else "已选择",
+                                theme = theme,
+                                showChevron = true,
                                 onClick = { pickImage.launch(arrayOf("image/*")) }
-                            ) {
-                                Text("选择", color = SettingsColors.Primary, fontSize = 14.sp)
-                            }
+                            )
                         }
 
-                        else -> Unit
+                        BackgroundMode.WALLPAPER -> Unit
                     }
                     if (cfg.backgroundMode == BackgroundMode.WALLPAPER ||
                         cfg.backgroundMode == BackgroundMode.IMAGE
                     ) {
-                        SliderRow(
+                        IOSRowDivider(theme)
+                        IOSSliderRow(
                             title = "壁纸模糊",
                             value = cfg.wallpaperBlur,
-                            range = 0f..40f,
+                            onValueChange = { v -> ConfigStore.edit { it.copy(wallpaperBlur = v) } },
                             valueText = "${cfg.wallpaperBlur.toInt()}dp",
-                            onValueChange = { v -> ConfigStore.edit { it.copy(wallpaperBlur = v) } }
+                            theme = theme,
+                            valueRange = 0f..40f
                         )
                     }
-                    SliderRow(
+                    IOSRowDivider(theme)
+                    IOSSliderRow(
                         title = "暗化程度",
                         value = cfg.backgroundDim,
-                        range = 0f..0.85f,
+                        onValueChange = { v -> ConfigStore.edit { it.copy(backgroundDim = v) } },
                         valueText = "${(cfg.backgroundDim * 100).toInt()}%",
-                        onValueChange = { v -> ConfigStore.edit { it.copy(backgroundDim = v) } }
+                        theme = theme,
+                        valueRange = 0f..0.85f
                     )
                 }
             }
+            item { IOSSectionFooter("壁纸模糊需要 Android 12 及以上系统", theme) }
 
-            // ---------------- 时钟 ----------------
-            item { SectionTitle("时钟") }
+            // ================= 时钟 =================
+            item { IOSSectionHeader("时钟", theme) }
             item {
-                SettingsCard {
-                    SwitchRow(
+                IOSCard(theme) {
+                    IOSSwitchRow(
                         title = "显示时钟",
                         checked = cfg.showClock,
+                        theme = theme,
                         onCheckedChange = { v -> ConfigStore.edit { it.copy(showClock = v) } }
                     )
                     if (cfg.showClock) {
-                        IntSliderRow("字号", cfg.clockSize, 28..96, { v ->
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("字号", cfg.clockSize, 28..96, { v ->
                             ConfigStore.edit { it.copy(clockSize = v) }
-                        }, "sp")
-                        SwitchRow(
+                        }, theme, "sp")
+                        IOSRowDivider(theme)
+                        IOSSwitchRow(
                             title = "显示秒",
                             checked = cfg.clockShowSeconds,
+                            theme = theme,
                             onCheckedChange = { v -> ConfigStore.edit { it.copy(clockShowSeconds = v) } }
                         )
-                        SwitchRow(
+                        IOSRowDivider(theme)
+                        IOSSwitchRow(
                             title = "显示日期",
                             checked = cfg.clockShowDate,
+                            theme = theme,
                             onCheckedChange = { v -> ConfigStore.edit { it.copy(clockShowDate = v) } }
                         )
-                        TextInputRow(
+                        IOSRowDivider(theme)
+                        IOSTextField(
                             title = "自定义文字",
                             value = cfg.clockCustomText,
-                            placeholder = "显示在日期下方，可留空",
-                            onValueChange = { v -> ConfigStore.edit { it.copy(clockCustomText = v) } }
+                            onValueChange = { v -> ConfigStore.edit { it.copy(clockCustomText = v) } },
+                            theme = theme,
+                            placeholder = "可留空"
                         )
                     }
                 }
             }
 
-            // ---------------- 打开动画 ----------------
-            item { SectionTitle("打开应用动画") }
+            // ================= 打开动画 =================
+            item { IOSSectionHeader("打开应用动画", theme) }
             item {
-                SettingsCard {
-                    OptionGroup(
-                        title = "动画类型",
+                IOSCard(theme) {
+                    IOSSwitchRow(
+                        title = "系统图标展开",
+                        subtitle = "从图标位置真实展开，iPhone 式过渡",
+                        checked = cfg.launchSystemTransition,
+                        theme = theme,
+                        onCheckedChange = { v -> ConfigStore.edit { it.copy(launchSystemTransition = v) } }
+                    )
+                    IOSRowDivider(theme, 0.dp)
+                    IOSSegmented(
                         options = LaunchAnimType.entries.toList(),
                         selected = cfg.launchAnim,
                         labelOf = { it.label },
-                        onSelect = { a -> ConfigStore.edit { it.copy(launchAnim = a) } }
+                        onSelect = { a -> ConfigStore.edit { it.copy(launchAnim = a) } },
+                        theme = theme,
+                        modifier = Modifier.padding(12.dp),
+                        maxPerRow = 4
                     )
                     if (cfg.launchAnim != LaunchAnimType.NONE) {
-                        IntSliderRow("时长", cfg.launchDuration, 80..700, { v ->
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("时长", cfg.launchDuration, 80..700, { v ->
                             ConfigStore.edit { it.copy(launchDuration = v) }
-                        }, "ms")
-                        OptionGroup(
-                            title = "缓动曲线",
+                        }, theme, "ms")
+                        IOSRowDivider(theme, 0.dp)
+                        IOSSegmented(
                             options = EasingType.entries.toList(),
                             selected = cfg.launchEasing,
                             labelOf = { it.label },
-                            onSelect = { e -> ConfigStore.edit { it.copy(launchEasing = e) } }
+                            onSelect = { e -> ConfigStore.edit { it.copy(launchEasing = e) } },
+                            theme = theme,
+                            modifier = Modifier.padding(12.dp),
+                            maxPerRow = 5
                         )
-                        SwitchRow(
+                        IOSRowDivider(theme)
+                        IOSSwitchRow(
                             title = "以点击图标为原点",
                             subtitle = "收拢类动画从图标位置开始",
                             checked = cfg.launchFocusFromIcon,
+                            theme = theme,
                             onCheckedChange = { v -> ConfigStore.edit { it.copy(launchFocusFromIcon = v) } }
                         )
                     }
                 }
             }
-
-            // ---------------- 回到桌面动画 ----------------
-            item { SectionTitle("退出应用 / 回到桌面动画") }
             item {
-                SettingsCard {
-                    OptionGroup(
-                        title = "动画类型",
+                IOSSectionFooter(
+                    "「系统图标展开」开启时由系统执行真实窗口过渡；下方动画是桌面自身的收缩，两者并行",
+                    theme
+                )
+            }
+
+            // ================= 回到桌面动画 =================
+            item { IOSSectionHeader("退出应用 / 回到桌面", theme) }
+            item {
+                IOSCard(theme) {
+                    IOSSegmented(
                         options = EnterAnimType.entries.toList(),
                         selected = cfg.enterAnim,
                         labelOf = { it.label },
-                        onSelect = { a -> ConfigStore.edit { it.copy(enterAnim = a) } }
+                        onSelect = { a -> ConfigStore.edit { it.copy(enterAnim = a) } },
+                        theme = theme,
+                        modifier = Modifier.padding(12.dp),
+                        maxPerRow = 4
                     )
                     if (cfg.enterAnim != EnterAnimType.NONE) {
-                        IntSliderRow("时长", cfg.enterDuration, 80..900, { v ->
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("时长", cfg.enterDuration, 80..900, { v ->
                             ConfigStore.edit { it.copy(enterDuration = v) }
-                        }, "ms")
-                        OptionGroup(
-                            title = "缓动曲线",
+                        }, theme, "ms")
+                        IOSRowDivider(theme, 0.dp)
+                        IOSSegmented(
                             options = EasingType.entries.toList(),
                             selected = cfg.enterEasing,
                             labelOf = { it.label },
-                            onSelect = { e -> ConfigStore.edit { it.copy(enterEasing = e) } }
+                            onSelect = { e -> ConfigStore.edit { it.copy(enterEasing = e) } },
+                            theme = theme,
+                            modifier = Modifier.padding(12.dp),
+                            maxPerRow = 5
                         )
                     }
                 }
             }
 
-            // ---------------- 逐图标入场 ----------------
-            item { SectionTitle("图标逐个入场") }
+            // ================= 逐图标入场 =================
+            item { IOSSectionHeader("图标逐个入场", theme) }
             item {
-                SettingsCard {
-                    SwitchRow(
+                IOSCard(theme) {
+                    IOSSwitchRow(
                         title = "启用逐个入场",
                         subtitle = "进入桌面时图标按顺序浮现",
                         checked = cfg.introAnimEnabled,
+                        theme = theme,
                         onCheckedChange = { v -> ConfigStore.edit { it.copy(introAnimEnabled = v) } }
                     )
                     if (cfg.introAnimEnabled) {
-                        IntSliderRow("单个时长", cfg.introDuration, 100..900, { v ->
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("单个时长", cfg.introDuration, 100..900, { v ->
                             ConfigStore.edit { it.copy(introDuration = v) }
-                        }, "ms")
-                        IntSliderRow("间隔延迟", cfg.introStagger, 0..150, { v ->
+                        }, theme, "ms")
+                        IOSRowDivider(theme)
+                        IOSIntSliderRow("间隔延迟", cfg.introStagger, 0..150, { v ->
                             ConfigStore.edit { it.copy(introStagger = v) }
-                        }, "ms")
-                        SwitchRow(
+                        }, theme, "ms")
+                        IOSRowDivider(theme)
+                        IOSSwitchRow(
                             title = "从下方升起",
                             subtitle = "关闭则从上方落下",
                             checked = cfg.introFromBottom,
+                            theme = theme,
                             onCheckedChange = { v -> ConfigStore.edit { it.copy(introFromBottom = v) } }
                         )
                     }
                 }
             }
 
-            // ---------------- 主题 ----------------
-            item { SectionTitle("主题与状态栏") }
+            // ================= 主题 =================
+            item { IOSSectionHeader("主题与状态栏", theme) }
             item {
-                SettingsCard {
-                    ColorRow(
-                        title = "主题强调色",
-                        color = cfg.accentColor,
-                        palette = CommonPalette,
-                        onPick = { c -> ConfigStore.edit { it.copy(accentColor = c) } }
+                IOSCard(theme) {
+                    IOSColorPicker(
+                        colors = AccentPalette,
+                        selected = cfg.accentColor,
+                        onPick = { c -> ConfigStore.edit { it.copy(accentColor = c) } },
+                        theme = theme
                     )
-                    SwitchRow(
+                    IOSRowDivider(theme)
+                    IOSSwitchRow(
                         title = "显示状态栏",
                         checked = cfg.statusBarVisible,
+                        theme = theme,
                         onCheckedChange = { v -> ConfigStore.edit { it.copy(statusBarVisible = v) } }
                     )
-                    SwitchRow(
-                        title = "显示页面指示器",
+                    IOSRowDivider(theme)
+                    IOSSwitchRow(
+                        title = "显示页面指示点",
                         checked = cfg.showPageIndicator,
+                        theme = theme,
                         onCheckedChange = { v -> ConfigStore.edit { it.copy(showPageIndicator = v) } }
                     )
                 }
             }
 
-            // ---------------- 排序 ----------------
-            item { SectionTitle("应用排序") }
+            // ================= 排序 =================
+            item { IOSSectionHeader("应用排序", theme) }
             item {
-                SettingsCard {
-                    OptionGroup(
-                        title = "排序方式",
+                IOSCard(theme) {
+                    IOSSegmented(
                         options = SortMode.entries.toList(),
                         selected = cfg.sortMode,
                         labelOf = { it.label },
-                        onSelect = { m -> ConfigStore.edit { it.copy(sortMode = m) } }
+                        onSelect = { m -> ConfigStore.edit { it.copy(sortMode = m) } },
+                        theme = theme,
+                        modifier = Modifier.padding(12.dp),
+                        maxPerRow = 2
                     )
                 }
             }
 
-            // ---------------- 重置 ----------------
-            item { SectionTitle("其他") }
+            // ================= 其他 =================
+            item { IOSSectionHeader("其他", theme) }
             item {
-                SettingsCard {
-                    SettingRow(
+                IOSCard(theme) {
+                    IOSRow(
                         title = "恢复默认设置",
-                        subtitle = "所有外观与动画参数将重置",
+                        theme = theme,
                         onClick = { ConfigStore.reset() }
                     ) {
-                        Text("重置", color = SettingsColors.Primary, fontSize = 14.sp)
+                        Text("重置", color = IOS.SystemRed, fontSize = IOS.BodySize)
                     }
                 }
             }
+
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
 
-/** 顶部栏 */
+/** 开关行（标题 + 副标题 + 右侧 iOS 开关） */
 @Composable
-private fun SettingsTopBar(title: String, onBack: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { onBack() },
-            contentAlignment = Alignment.Center
-        ) {
-            Text("‹", color = SettingsColors.Text, fontSize = 26.sp, fontWeight = FontWeight.Light)
+private fun IOSSwitchRow(
+    title: String,
+    checked: Boolean,
+    theme: IOSTheme,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null
+) {
+    IOSRow(
+        title = title,
+        subtitle = subtitle,
+        theme = theme,
+        trailing = {
+            IOSSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                theme = theme
+            )
         }
-        Text(
-            title,
-            color = SettingsColors.Text,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 4.dp)
-        )
-    }
+    )
 }

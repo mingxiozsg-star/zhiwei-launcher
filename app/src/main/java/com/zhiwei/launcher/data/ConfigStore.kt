@@ -39,6 +39,7 @@ object ConfigStore {
             iconShape = enumOf(sp.getString("iconShape", null), d.iconShape),
             iconCornerPercent = sp.getInt("iconCornerPercent", d.iconCornerPercent),
             iconPadding = sp.getInt("iconPadding", d.iconPadding),
+            iconShadow = sp.getBoolean("iconShadow", d.iconShadow),
             showLabel = sp.getBoolean("showLabel", d.showLabel),
             labelSize = sp.getInt("labelSize", d.labelSize),
             labelWeight = enumOf(sp.getString("labelWeight", null), d.labelWeight),
@@ -47,6 +48,8 @@ object ConfigStore {
             iconHaptic = sp.getBoolean("iconHaptic", d.iconHaptic),
 
             dockEnabled = sp.getBoolean("dockEnabled", d.dockEnabled),
+            dockPackages = (sp.getString("dockPackages", null) ?: "")
+                .split('\n').filter { it.isNotBlank() },
             dockCount = sp.getInt("dockCount", d.dockCount),
             dockHeight = sp.getInt("dockHeight", d.dockHeight),
             dockGlass = enumOf(sp.getString("dockGlass", null), d.dockGlass),
@@ -78,6 +81,7 @@ object ConfigStore {
             launchDuration = sp.getInt("launchDuration", d.launchDuration),
             launchEasing = enumOf(sp.getString("launchEasing", null), d.launchEasing),
             launchFocusFromIcon = sp.getBoolean("launchFocusFromIcon", d.launchFocusFromIcon),
+            launchSystemTransition = sp.getBoolean("launchSystemTransition", d.launchSystemTransition),
 
             enterAnim = enumOf(sp.getString("enterAnim", null), d.enterAnim),
             enterDuration = sp.getInt("enterDuration", d.enterDuration),
@@ -119,6 +123,7 @@ object ConfigStore {
             .putString("iconShape", c.iconShape.name)
             .putInt("iconCornerPercent", c.iconCornerPercent)
             .putInt("iconPadding", c.iconPadding)
+            .putBoolean("iconShadow", c.iconShadow)
             .putBoolean("showLabel", c.showLabel)
             .putInt("labelSize", c.labelSize)
             .putString("labelWeight", c.labelWeight.name)
@@ -127,6 +132,7 @@ object ConfigStore {
             .putBoolean("iconHaptic", c.iconHaptic)
 
             .putBoolean("dockEnabled", c.dockEnabled)
+            .putString("dockPackages", c.dockPackages.joinToString("\n"))
             .putInt("dockCount", c.dockCount)
             .putInt("dockHeight", c.dockHeight)
             .putString("dockGlass", c.dockGlass.name)
@@ -158,6 +164,7 @@ object ConfigStore {
             .putInt("launchDuration", c.launchDuration)
             .putString("launchEasing", c.launchEasing.name)
             .putBoolean("launchFocusFromIcon", c.launchFocusFromIcon)
+            .putBoolean("launchSystemTransition", c.launchSystemTransition)
 
             .putString("enterAnim", c.enterAnim.name)
             .putInt("enterDuration", c.enterDuration)
